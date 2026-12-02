@@ -5,6 +5,7 @@ import json
 import sqlite3
 import threading
 from pathlib import Path
+from typing import Any
 
 from .vendor.claims import extract_claims
 from .vendor.evidence import extract, redact
@@ -14,6 +15,21 @@ STAMP = '🧾 Contradiction:'
 MAX_CALLS = 200
 MAX_HISTORY = 32
 CODING_KINDS = {'tests', 'build', 'ci', 'pushed', 'merged', 'committed', 'pr_opened', 'file'}
+
+
+def _redacted(value: Any) -> Any:
+    """Copy a JSON evidence tree, redacting every string at the storage boundary.
+
+    Keep numbers, booleans and null intact for history matching. Do not mutate
+    live extractor/judge data or depend on a list of currently known fields.
+    """
+    if isinstance(value, str):
+        return redact(value)
+    if isinstance(value, dict):
+        return {_redacted(k): _redacted(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_redacted(v) for v in value]
+    return value
 
 
 def evaluate(text, calls, history=(), turn=1):
@@ -134,11 +150,13 @@ class ClaimChecker:
             history = self._history(db, *key)
             turn = max((h['turn'] for h in history), default=0) + 1
             receipts = self._evaluate(response_text, key, calls, history, turn)
-            # Text is redacted before persistence; extracted facts already use upstream redaction.
-            for r in receipts:
-                r['text'] = redact(r.get('text', ''))
+            # Extraction only redacts selected fields. Sanitize the entire evidence
+            # and receipt trees here, including nested claim fields and future keys.
+            # Return the stored representation so first/repeated checks agree.
+            receipts = _redacted(receipts)
+            stored_calls = _redacted(None if key in self._overflow else calls)
             db.execute('INSERT INTO claim_turns(session_id,turn_id,calls,receipts) VALUES(?,?,?,?)',
-                       (*key, json.dumps(None if key in self._overflow else calls), json.dumps(receipts)))
+                       (*key, json.dumps(stored_calls), json.dumps(receipts)))
             self._pending.pop(key, None)
             self._overflow.discard(key)
             return receipts

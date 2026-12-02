@@ -34,8 +34,8 @@ The checker tests exercise contradiction-only/idempotent rendering, supported an
 unknown silence, ignored quotes/hedges, earlier session evidence, persistence,
 session isolation, stale edits, failed current tests, skip tampering, bounded strict
 verification, budget overflow and actual plugin hooks/slash dispatch. The replay
-also prints a clearly separate synthetic positive control: failed tests and skipped
-tests after a disabling edit. The constant-supported checker must miss both.
+also prints two clearly separate synthetic positive controls, both failed-test
+summaries (not a skip-edit scenario). The constant-supported checker must miss both.
 
 The live Hive ledger is under the installed plugin's hashed data directory, not
 literally `plugin-data/no-cap/receipts.jsonl`. Input is read-only, SHA256-bound and
@@ -49,6 +49,36 @@ wrong: the ledger stores only selected cited facts, omits raw output/full replie
 and has no independently labelled truth. More recent ledger bytes may differ.
 Synthetic positives: checker 2/2, constant-supported 0/2; not fleet performance.
 The aggregate artifact records the exact input hash and the denominators.
+
+## SQLite storage contract and candidate cleanup
+
+Before inserting a turn, the checker copies and recursively redacts **every string
+in both JSON payloads** (`calls` and `receipts`), including dictionary keys, nested
+claim fields, lists, URLs, paths, and reasons. It uses the pinned upstream secret
+recognizer; this is not a promise to detect arbitrary private text or anonymize all
+paths. Public values, numeric counts, booleans, null, citation indexes and history
+order remain intact. Session/turn IDs are opaque host routing identifiers, not
+redacted evidence: callers must not put secrets in them. Live facts are evaluated
+before storage redaction; first and repeated checks return the same redacted
+receipt representation. Restart history contains only sanitized facts; exact
+matching of a secret-bearing identifier may abstain rather than retain its secret.
+The vendored source remains unchanged. Reopened-DB tests cover query tokens,
+URL userinfo, secret-bearing paths, nested evidence/claims/keys, public persistence,
+idempotence and same-session support after restart.
+
+This write-boundary fix does **not** sanitize previously stored rows. If any copy
+of the pre-fix candidate was deployed, treat its checker `claims.db` as potentially
+secret-bearing; deployment is blocked until the operator scopes affected profiles
+and performs cleanup with the checker stopped. Do not publish/dump those rows or
+copy the database into reports. The preferred scoped migration is a fresh empty
+checker ledger: identify the exact candidate-created `claims.db` (not the other
+receipt ledgers), quarantine that database and any `-wal`/`-shm`/`-journal` sidecars
+privately with restricted permissions outside the active data path, then start the
+fixed version and verify a synthetic capture/reopen. Losing checker history yields
+UNKNOWN until new evidence, not approval. Retention/disposal of quarantined files,
+backups and any credential rotation needs operator handling; SQL UPDATE/VACUUM
+alone is not a guarantee that old secret bytes disappear from backups or storage.
+No automatic migration, live-profile inspection or cleanup is performed by this PR.
 
 ## Release / retirement gate (not performed by implementation)
 
