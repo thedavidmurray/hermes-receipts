@@ -12,6 +12,42 @@ The example is generated from actual controlled artifact bytes by `tests/create_
 
 ![Real session receipt](assets/real-receipt.png)
 
+## Contradictions-only chat checking
+
+The default `runtime.checker_mode: observe` records deterministic per-turn claim
+checks locally and appends **one** `🧾 Contradiction:` stamp only when tool evidence
+contradicts a claim. Supported, missing-evidence, quoted, hedged and no-claim replies
+have no automatic footer. Missing evidence is not an accusation. The legacy
+`stamp` switch does not govern this checker; use `checker_mode: off` to disable it.
+
+`/receipt` without an argument appends the latest session's textual claim checks
+before the PNG attachment. Numbered historical receipts and existing PNG rendering
+are unchanged; they do not claim to include this new checker's results. Facts are
+stored in the active profile's private `plugin-data/receipt-printer/claims.db`
+(or legacy `plugin-data/receipts/claims.db`), not
+a shared fleet store. Same-session evidence can support later claims unless newer
+edits or contradictory observations invalidate it. Old failures alone never create
+fresh inline accusations. Detection is heuristic, not an independent audit.
+
+```yaml
+runtime:
+  checker_mode: observe  # default; strict or off are opt-in alternatives
+```
+
+Save this in the normal `receipts.yaml` config (see customization below).
+`strict` additionally uses Hermes `pre_verify` to ask a coding turn to prove or
+qualify unverified/contradicted claims, for at most two verification attempts.
+Non-coding turns are not retried. No extra model is used for judging; a strict
+retry is another ordinary agent iteration and may incur the normal model cost.
+Hook failures log and fail open. Capture is bounded at 200 calls/turn, 128 pending
+turns and 32 prior checked turns; overflowed capture abstains and blocks reuse of
+older support. This is not unlimited session memory.
+
+The deterministic claim/evidence/tamper core is adapted from No Cap under
+Apache-2.0; provenance and notices are in [claimcheck/vendor](claimcheck/vendor).
+The No Cap footer/coaching/network machinery is not included. See
+[checker verification and retirement gates](docs/claim-checker.md).
+
 ## Install / use
 
 ```bash

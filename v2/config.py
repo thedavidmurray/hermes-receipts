@@ -424,8 +424,10 @@ def _parse_runtime(raw: Any, source: str) -> dict[str, Any]:
             result[key] = _as_bool(value, source, f'runtime.{key}')
         elif key == 'gate' and value in ('observe', 'block'):
             result[key] = value
+        elif key == 'checker_mode' and value in ('observe', 'strict', 'off'):
+            result[key] = value
         else:
-            raise _fail(source, f'runtime.{key}', 'expected jev/stamp boolean or gate: observe|block')
+            raise _fail(source, f'runtime.{key}', 'expected jev/stamp boolean, gate: observe|block, or checker_mode: observe|strict|off')
     return result
 
 

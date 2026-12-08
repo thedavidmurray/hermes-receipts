@@ -9,7 +9,8 @@ from plugins.plugin_storage import plugin_db, plugin_data_dir
 from hermes_constants import get_hermes_home
 
 from .history import receipt_from_state, verify_hash
-from .receipt_core import classify, digest, match_claims
+from .receipt_core import classify, digest
+from .claimcheck import ClaimChecker, details as claim_details, inline as claim_inline
 from .render import render_png, render_text
 from .v2.render import render_task_png, render_report_png
 
@@ -60,6 +61,11 @@ def _post_tool_call(tool_name='', args=None, result=None, status='unknown', dura
                  digest(args), action, label, status, duration_ms))
     except Exception:
         LOG.exception('receipts ledger write failed')
+    try:
+        if _runtime_setting('checker_mode') != 'off':
+            _checker().capture(session_id, turn_id, tool_name, args, result, status, **kwargs)
+    except Exception:
+        LOG.exception('claim evidence capture failed open')
 
 
 def _source_db():
@@ -72,6 +78,8 @@ def _runtime_setting(name):
     config = load_config()
     if config is not None and name in config.runtime:
         return config.runtime[name]
+    if name == 'checker_mode':
+        return 'observe'
     if name == 'gate':
         return 'block' if os.environ.get('HERMES_RECEIPTS_GATE') == 'block' else 'observe'
     return os.environ.get(f'HERMES_RECEIPTS_{name.upper()}') == '1'
@@ -90,6 +98,20 @@ def _image(receipt):
 
 
 def _slash(raw_args, session_id='', **kwargs):
+    paper = _paper_slash(raw_args, session_id=session_id, **kwargs)
+    # A numbered request is historical: do not append a different turn's latest checks.
+    if raw_args.strip() or not session_id:
+        return paper
+    try:
+        checks = claim_details(_checker().latest(session_id))
+        text, media, path = paper.partition('\nMEDIA:')
+        return text + '\n\n' + checks + (media + path if media else '')
+    except Exception:
+        LOG.exception('on-demand claim details failed open')
+        return paper
+
+
+def _paper_slash(raw_args, session_id='', **kwargs):
     arg = raw_args.strip()
     if arg and not arg.isdigit():
         return 'Usage: /receipt [final message id]'
@@ -159,17 +181,37 @@ def _cli_handler(args):
         return 1
 
 
-def _stamp(response_text='', session_id='', **kwargs):
+def _stamp(response_text='', session_id='', turn_id='', **kwargs):
+    """Record all verdicts; default chat output is exactly one contradiction stamp."""
     try:
-        if not session_id or not _runtime_setting('stamp'):
+        if _runtime_setting('checker_mode') == 'off':
             return None
-        receipt = _receipt(session_id=session_id)
-        claims = match_claims(response_text, receipt['rows'])
-        ok = sum(c['verdict'] == '✓' for c in claims)
-        bad = sum(c['verdict'] == '✗' for c in claims)
-        return response_text + f'\n\n🧾 {ok}✓ {bad}✗' if claims else None
-    except (OSError, ValueError):
+        receipts = _checker().check(response_text, session_id, turn_id)
+        return claim_inline(response_text, receipts)
+    except Exception:
+        LOG.exception('claim checking failed open')
         return None
+
+
+_checkers = {}
+
+
+def _checker():
+    path = data_dir() / 'claims.db'
+    # Profile switches never share evidence; retain a single checker per active path.
+    if path not in _checkers:
+        _checkers.clear()
+        _checkers[path] = ClaimChecker(path)
+    return _checkers[path]
+
+
+def _verify_claims(**kwargs):
+    try:
+        if _runtime_setting('checker_mode') == 'strict':
+            return _checker().verify(**kwargs)
+    except Exception:
+        LOG.exception('strict claim verification failed open')
+    return None
 
 
 def _gate(tool_name='', args=None, session_id='', **kwargs):
@@ -207,6 +249,7 @@ def register(ctx):
     ctx.register_hook('post_tool_call', _post_tool_call)
     ctx.register_hook('transform_llm_output', _stamp)
     ctx.register_hook('pre_tool_call', _gate)
+    ctx.register_hook('pre_verify', _verify_claims)
     # Automatic triggers. The host fires these; `v2.triggers` decides what prints,
     # where it goes, and never blocks the turn (see v2/triggers.py).
     for hook in ('transform_llm_output', 'post_llm_call', 'kanban_task_completed',
