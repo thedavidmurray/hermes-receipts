@@ -33,7 +33,7 @@ tier: community
 category: desktop
 requires_hermes: ">=0.21.7"
 docs_url: https://github.com/thedavidmurray/hermes-receipts
-version: "0.2.1"
+version: "0.2.2"
 screenshots:
   - https://raw.githubusercontent.com/thedavidmurray/hermes-receipts/2b036f84f6dda3f6d361e3f91e1fe4c7282d8e26/assets/kits/contact-sheet.png
   - https://raw.githubusercontent.com/thedavidmurray/hermes-receipts/2b036f84f6dda3f6d361e3f91e1fe4c7282d8e26/assets/custom/shop-58mm-dot-matrix.png
